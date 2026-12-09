@@ -1,0 +1,148 @@
+{
+  "scope": "Research-led habitat index for herring-associated humpback and killer whales; not a fitted whale-presence probability.",
+  "weights": {
+    "seabedMax": 30,
+    "environmentMax": 35,
+    "seasonMax": 10,
+    "pastMax": 5,
+    "boatsMax": 10,
+    "reportsMax": 45,
+    "spottingPenaltyMax": 6
+  },
+  "weightBasis": "Exploratory additive search utility; scaled together if above 100. Physics coefficients do not establish whale preferences.",
+  "footprintMethod": "Broad approximate regional kernels from survey descriptions; NOT raw acoustic stations, tag positions or pinpoint whale sightings. Kernel widths and age decay are engineering assumptions.",
+  "spatialSources": [
+    {
+      "id": "hi-winter-2024",
+      "kind": "acoustic survey",
+      "published": "2025-01-23",
+      "observed": "2024-12-15",
+      "url": "https://www.hi.no/hi/nettrapporter/toktrapport-2025-3",
+      "finding": "The survey found dense herring in inner Kvænangen, Altafjorden and western Sørøysundet. The inner-fjord footprint is a broad prior, not a fixed future hotspot.",
+      "footprints": [
+        {
+          "lat": 69.99,
+          "lon": 21.72,
+          "radiusKm": 24,
+          "support": 1
+        },
+        {
+          "lat": 70.12,
+          "lon": 23.15,
+          "radiusKm": 23,
+          "support": 0.8
+        },
+        {
+          "lat": 70.42,
+          "lon": 22.3,
+          "radiusKm": 25,
+          "support": 0.95
+        }
+      ]
+    },
+    {
+      "id": "hi-winter-2025",
+      "kind": "acoustic survey",
+      "published": "2026-01-28",
+      "observed": "2025-12-22",
+      "url": "https://www.hi.no/hi/nettrapporter/toktrapport-2026-4",
+      "finding": "Dense schools east and south of Sildra, Altafjorden and Sørøysundet; regional biomass was substantially lower than the previous survey. This old survey gives seasonal context only.",
+      "footprints": [
+        {
+          "lat": 69.99,
+          "lon": 21.68,
+          "radiusKm": 18,
+          "support": 0.85
+        },
+        {
+          "lat": 70.12,
+          "lon": 23.15,
+          "radiusKm": 23,
+          "support": 1
+        },
+        {
+          "lat": 70.42,
+          "lon": 22.3,
+          "radiusKm": 25,
+          "support": 0.6
+        }
+      ]
+    }
+  ],
+  "references": [
+    {
+      "id": "humpback-2024",
+      "published": "2024-10-09",
+      "url": "https://doi.org/10.1186/s40317-024-00384-z",
+      "finding": "Tracking supports winter use of Tromsø and Kvænangen fjords, with some multi-day offshore excursions. Raw tracking data are available on request, not downloaded here.",
+      "use": "Broad habitat context; no point sightings extracted."
+    },
+    {
+      "id": "orca-2025",
+      "published": "2025-08-09",
+      "url": "https://doi.org/10.1186/s40317-025-00422-4",
+      "finding": "Killer whale movement changes coincide with herring migration; individual behavior varies.",
+      "use": "Seasonal herring association; no exact displacement forecast."
+    },
+    {
+      "id": "feeding-2017",
+      "url": "https://www.sciencedirect.com/science/article/abs/pii/S1616504717301167",
+      "finding": "Humpback and killer whales aggregate at winter herring feeding grounds in northern Norway.",
+      "use": "Herring suitability is the main research input for both species."
+    },
+    {
+      "id": "orca-diet-2020",
+      "url": "https://doi.org/10.1002/ece3.6182",
+      "finding": "Norwegian killer whales have differing diets, including seal-associated individuals.",
+      "use": "Heatmap represents the herring-associated component, not all orca ecotypes."
+    },
+    {
+      "id": "current-fishery-context",
+      "published": "2026-11-02",
+      "url": "https://www.fiskeridir.no/yrkesfiske/fiskerimeldinger/stenging-av-indre-deler-av-kvaenangen-for-fartoy-pa-eller-over-15-meter-storste-lengde-i-fisket-etter-norsk-vargytende-sild",
+      "finding": "An inner Kvænangen herring-fishery closure followed excessive cod and saithe bycatch.",
+      "use": "Explains why absent fishing boats need not mean absent prey. Not used as a measured herring-density surface."
+    }
+  ],
+  "limitations": [
+    "No live acoustic fish survey or whale tags.",
+    "Seasonal and spatial coefficients are assumptions, not biologically calibrated probabilities.",
+    "December surveys cannot establish November day-by-day fish distribution.",
+    "Whale locations have no independent validation in this model.",
+    "EMODnet depth supplies a sea mask and approximate range, not a navigation chart."
+  ],
+  "environmentSources": [
+    {
+      "name": "MET Norway NorKyst v3",
+      "url": "https://norkyst.github.io/model_doc/index.html",
+      "use": "regional physical forecast at surface and 50 m; 800 m native, sampled at 1.6 km every 3 hours"
+    },
+    {
+      "name": "NOAA WOA23",
+      "url": "https://www.ncei.noaa.gov/access/world-ocean-atlas-2023/",
+      "use": "monthly 1 degree oxygen climatology, 1965-2022; reference only, not current fjord oxygen"
+    },
+    {
+      "name": "ESA OC-CCI / PML",
+      "url": "https://www.oceancolour.org/",
+      "use": "satellite chlorophyll with explicit age and valid-pixel checks; context only, not herring biomass"
+    },
+    {
+      "name": "MET MyWaveWAM800 with currents",
+      "url": "https://thredds.met.no/thredds/catalog/fou-hi/mywavewam800current.xml",
+      "use": "regional height, period and wave direction; wind/depth/fetch approximation where missing"
+    }
+  ],
+  "additionalResearch": [
+    {
+      "name": "Huse et al. 2010",
+      "url": "https://www.int-res.com/articles/meps2010/409/m409p189.pdf",
+      "finding": "Herring wintering areas can shift; cohort and social structure matter. Environmental similarity is not a complete prey movement model."
+    },
+    {
+      "name": "HI Nord-Troms seabed survey 2026",
+      "url": "https://www.hi.no/hi/nettrapporter/toktrapport-2026-21",
+      "finding": "Regional seabed and hydrographic survey context, not whale habitat preference coefficients."
+    }
+  ]
+}

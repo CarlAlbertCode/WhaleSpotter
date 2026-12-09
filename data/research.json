@@ -1,0 +1,75 @@
+{
+  "updated": "2026-11-04",
+  "scope": "Reference material. Research findings are not live whale or herring locations.",
+  "items": [
+    {
+      "id": "herring-survey-2025",
+      "title": "2025 winter herring acoustic survey",
+      "published": "2026-01-28",
+      "observed": "2025-12-15/2025-12-22",
+      "source": "Institute of Marine Research (HI)",
+      "url": "https://www.hi.no/hi/nettrapporter/toktrapport-2026-4",
+      "finding": "About 780,000 tonnes in the survey area; about 290,000 tonnes estimated in Kvænangen and about 340,000 tonnes in Altafjorden. Dense schools were recorded east and south of Sildra.",
+      "operational_use": "Historical wintering range only. Do not place today's hotspots using this report."
+    },
+    {
+      "id": "herring-change-2026",
+      "title": "Herring wintering distribution changed",
+      "published": "2026-01-28",
+      "source": "Institute of Marine Research (HI)",
+      "url": "https://www.hi.no/hi/nyheter/2026/januar/mye-sild-droppet-kvenangen-i-vinter",
+      "finding": "The 2025 survey area estimate was about 780,000 tonnes, compared with about 2 million tonnes in 2024. These are survey estimates, not a daily migration map.",
+      "operational_use": "Reduce confidence in older seasonal hotspot maps."
+    },
+    {
+      "id": "whale-acoustic-2026",
+      "title": "Kvænangen whale acoustic monitoring",
+      "published": "2026-02-01",
+      "observed": "Winter 2022/2023",
+      "source": "Ecological Informatics (2026), DOI 10.1016/j.ecoinf.2025.103564",
+      "url": "https://doi.org/10.1016/j.ecoinf.2025.103564",
+      "finding": "Two months of underwater recordings show diel acoustic patterns of orcas, humpback whales and fin whales, with responses to human and environmental noise.",
+      "operational_use": "Useful for interpreting seasonal ecology; sound detections are not available here in real time."
+    },
+    {
+      "id": "orca-tracking-2025",
+      "title": "Satellite-tracked killer whale movement patterns",
+      "published": "2025-08-09",
+      "source": "Animal Biotelemetry (2025), DOI 10.1186/s40317-025-00422-4",
+      "url": "https://doi.org/10.1186/s40317-025-00422-4",
+      "finding": "Satellite tracks identify multiple movement patterns. Behaviour changes correspond partly with herring migration, but individual whales differ.",
+      "operational_use": "Supports tracking the changing search region over time. Historic tags do not provide current whale locations."
+    },
+    {
+      "id": "humpback-tracking-2024",
+      "title": "Satellite-tracked humpback whale behaviour",
+      "published": "2024-10-09",
+      "source": "Animal Biotelemetry (2024), DOI 10.1186/s40317-024-00384-z",
+      "url": "https://doi.org/10.1186/s40317-024-00384-z",
+      "finding": "Some tagged humpback whales made offshore excursions lasting several days before returning to feeding fjords.",
+      "operational_use": "A low-activity fjord need not indicate that whales have left the larger region."
+    }
+  ],
+  "links": [
+    {
+      "title": "Norges Sildesalgslag — recent NSSH catch map",
+      "url": "https://sildelaget.no/en/fisheries/norw-spr-herring/",
+      "note": "Shows recent herring landings and reporting. Catch reports are not guaranteed school locations."
+    },
+    {
+      "title": "Fiskeridirektoratet — daily updated fishing VMS",
+      "url": "https://www.fiskeridir.no/statistikk-tall-og-analyse/data-og-statistikk-om-yrkesfiske/apne-data-posisjonsrapportering-vms",
+      "note": "Public positions for relevant Norwegian fishing vessels. VMS is not species identification."
+    },
+    {
+      "title": "BarentsWatch NAIS — AIS vessel comparison",
+      "url": "https://nais.kystverket.no/",
+      "note": "Independent official vessel position check; tracks up to one week on supported accounts."
+    },
+    {
+      "title": "Kystverket HAIS — historic tracks",
+      "url": "https://hais.kystverket.no/",
+      "note": "Import historic vessel positions from official data downloads."
+    }
+  ]
+}

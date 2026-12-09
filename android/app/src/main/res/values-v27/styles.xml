@@ -1,0 +1,6 @@
+<resources>
+    <style name="WhaleTheme" parent="WhaleThemeBase">
+        <item name="android:navigationBarColor">#F4F8F8</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
+
+android {
+    namespace 'com.whalespotter.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.whalespotter.app'
+        minSdk 24
+        targetSdk 35
+        versionCode 24
+        versionName '0.14.0'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+    }
+    sourceSets.main.assets.srcDir("$buildDir/generated/whale-assets")
+}
+
+chaquopy {
+    defaultConfig { version = '3.10' }
+}
+
+def syncWhaleAssets = tasks.register('syncWhaleAssets', Sync) {
+    from(rootProject.projectDir.parentFile) {
+        include 'ais_stream.py', 'backfill_historic.py', 'backfill_kystdatahuset.py',
+                'build_herring_areas.py', 'environment.py', 'environment_learning.py',
+                'fishing_activity.py', 'forecast_jobs.py', 'grid_store.py', 'habitat.py',
+                'habitat_transfer.py', 'herring.py', 'herring_environment.py',
+                'movement_evidence.py', 'norway_environment.py', 'norway_forecast.py',
+                'norway_terrain.py', 'predictive_model.py', 'run.py', 'tile_cache.py',
+                'train_historic.py', 'wave_physics.py',
+                'app.css', 'favicon.svg', 'heat-worker.js', 'index.html', 'language.js',
+                'live-vessels.js', 'map-core.js', 'map.css', 'tile-loader.js', 'ui-icons.js',
+                'data/environment_grid.bin', 'data/habitat_evidence.json', 'data/harbors.json',
+                'data/herring_environment_grid.bin', 'data/herring_grid.bin',
+                'data/ocean_grid.bin', 'data/oxygen_climatology.json', 'data/research.json',
+                'data/wave_grid.bin', 'data/wind_fetch.bin'
+    }
+    into "$buildDir/generated/whale-assets/seed"
+}
+tasks.matching { (it.name.startsWith('merge') && it.name.endsWith('Assets')) || it.name.toLowerCase().contains('lint') }
+    .configureEach { dependsOn syncWhaleAssets }

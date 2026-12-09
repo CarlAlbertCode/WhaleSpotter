@@ -1,0 +1,20 @@
+.whalemap{position:absolute;inset:0;overflow:hidden;background:#102935;color:#dfedf1;font:12px system-ui,sans-serif;user-select:none}
+.whalemap canvas{position:absolute;inset:0;display:block}
+.whalemap-features{touch-action:none;cursor:grab}
+.whalemap-controls{position:absolute;right:17px;top:82px;display:grid;gap:1px;border:1px solid #42616f;border-radius:9px;overflow:hidden;z-index:5;background:#143240}
+.whalemap-controls button{border:0;background:#123343;color:#eaf7f7;font-size:21px;width:36px;height:35px;cursor:pointer}
+.whalemap-controls button:hover{background:#215466}
+.whalemap-status{position:absolute;left:15px;top:79px;bottom:auto;z-index:4;font-size:11px;background:#0a2631db;padding:7px 10px;border:1px solid #436470;border-radius:7px;color:#d0e7ed;pointer-events:none}
+.whalemap-status.whalemap-error{color:#ffc89b;border-color:#b97745}
+.whalemap-attrib{position:absolute;right:260px;bottom:12px;z-index:4;font-size:9px;background:#0b2431dc;padding:4px 6px;border-radius:3px;color:#b0c9d3}
+.whalemap-attrib a{color:inherit}
+.whalemap-popup{position:absolute;z-index:12;max-width:320px;width:max-content;min-width:220px;max-height:260px;overflow:auto;border:1px solid #547380;background:#102b37;color:#e1f2f2;border-radius:10px;padding:15px;box-shadow:0 16px 42px #031923cc;font-size:12px;line-height:1.45}
+.whalemap-popup[hidden]{display:none}
+.whalemap-close{position:absolute;top:5px;right:7px;border:0;background:transparent;color:#d5e3e5;font-size:22px;cursor:pointer}
+
+@media(max-width:750px){.whalemap-attrib{right:12px;bottom:7px}.whalemap-status{left:10px;top:63px;font-size:9px;max-width:65%}.whalemap-controls{right:10px;top:75px}}
+.whalemap-north{position:relative;display:flex;align-items:center;justify-content:center;gap:3px!important}
+.whalemap-north span{display:inline-block;font-size:25px;color:#65d6cb}.whalemap-north small{font-size:11px;font-weight:700}
+.whalemap-follow{position:absolute;left:12px;top:128px;max-width:calc(100% - 90px);min-height:48px;padding:9px 12px;z-index:6;border:1px solid #74daca;border-radius:14px;background:#163d45;color:#e6fff9;font:600 12px system-ui;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.whalemap-follow[hidden]{display:none}.vessel-action{display:block;width:100%;min-height:48px;margin-top:12px}
+.rotation-actions{display:flex;gap:8px;margin:12px 0}.rotation-actions button{flex:1;min-height:48px}
