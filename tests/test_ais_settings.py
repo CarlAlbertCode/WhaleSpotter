@@ -70,12 +70,13 @@ class AISSettingsTest(unittest.TestCase):
         threading.Thread(target=server.serve_forever,daemon=True).start()
         url = 'http://127.0.0.1:'+str(server.server_port)
         try:
-            for headers in [{'Content-Type':'text/plain'},
-                            {'Content-Type':'application/json','Origin':'https://unrelated.example'}]:
+            cases = [({'Content-Type':'text/plain'}, 415),
+                     ({'Content-Type':'application/json','Origin':'https://unrelated.example'}, 403)]
+            for headers, status in cases:
                 with self.assertRaises(urllib.error.HTTPError) as caught:
                     urllib.request.urlopen(urllib.request.Request(url+'/api/ais-settings',
                         data=json.dumps(self.config).encode(),headers=headers))
-                self.assertEqual(caught.exception.code,403)
+                self.assertEqual(caught.exception.code,status)
             with urllib.request.urlopen(urllib.request.Request(url+'/api/ais-settings',
                     data=json.dumps(self.config).encode(),headers={'Content-Type':'application/json','Origin':url})) as r:
                 self.assertEqual(json.load(r),{'mode':'barentswatch'})

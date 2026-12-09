@@ -11,17 +11,19 @@ import os
 import re
 import sqlite3
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
 import webbrowser
 import zipfile
+import zlib
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlparse, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import predictive_model
 from ais_stream import STREAM_BOUNDS, live_coverage
@@ -63,7 +65,7 @@ def load_environment():
 
 load_environment()
 DATA = ROOT / 'data'
-DATA.mkdir(exist_ok=True)
+DATA.mkdir(mode=0o700, exist_ok=True)
 MAP_TILE_CACHE = DATA / 'map_tiles'
 MAP_TILE_CACHE.mkdir(exist_ok=True)
 DEPTH_TILE_CACHE = DATA / 'depth_tiles'
@@ -360,13 +362,7 @@ def save_ais_settings(config):
                    (mode == 'barentswatch' and
                     (value['clientId'] != os.getenv('BARENTSWATCH_CLIENT_ID') or
                      value['clientSecret'] != os.getenv('BARENTSWATCH_CLIENT_SECRET'))))
-        path = DATA/'ais_settings.json'
-        temp = path.with_suffix('.json.new')
-        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump(value, f)
-        temp.replace(path)
-        os.chmod(path, 0o600)
+        write_json_atomic(DATA/'ais_settings.json', value)
         with AIS_TOKEN_LOCK:
             apply_ais_settings(value)
             if changed:
@@ -458,8 +454,8 @@ def ais_filter(stream=False, nationwide=True):
 def open_barentswatch_stream():
     request = urllib.request.Request(BARENTSWATCH_STREAM_URL,
         data=json.dumps(ais_filter(stream=True)).encode(), headers={
-            'Authorization':'Bearer '+barentswatch_token(), 'Content-Type':'application/json',
-            'Accept-Encoding':'gzip', 'User-Agent':'WhaleSpotter/0.8.5'})
+            'Content-Type':'application/json', 'Accept-Encoding':'gzip', 'User-Agent':'WhaleSpotter/0.8.5'})
+    request.add_unredirected_header('Authorization', 'Bearer ' + barentswatch_token())
     from ais_stream import StreamResponse
     return StreamResponse(urllib.request.urlopen(request, timeout=20))
 
@@ -523,9 +519,9 @@ def fetch_barentswatch(nationwide=True):
     token = barentswatch_token()
     request = urllib.request.Request(
         BARENTSWATCH_LIVE_URL, data=json.dumps(ais_filter(nationwide=nationwide)).encode(),
-        headers={'Content-Type':'application/json', 'Authorization': 'Bearer ' + token,
-                 'Accept': 'application/json', 'Accept-Encoding':'gzip',
-                 'User-Agent': 'WhaleSpotter/0.8.5'})
+        headers={'Content-Type':'application/json', 'Accept': 'application/json',
+                 'Accept-Encoding':'gzip', 'User-Agent': 'WhaleSpotter/0.8.5'})
+    request.add_unredirected_header('Authorization', 'Bearer ' + token)
     try:
         with urllib.request.urlopen(request, timeout=12) as response:
             raw=response.read()
@@ -535,7 +531,7 @@ def fetch_barentswatch(nationwide=True):
         if exc.code != 401:
             raise
         invalidate_ais_token()
-        request.add_header('Authorization', 'Bearer ' + barentswatch_token())
+        request.add_unredirected_header('Authorization', 'Bearer ' + barentswatch_token())
         with urllib.request.urlopen(request, timeout=12) as response:
             raw=response.read()
             if getattr(response,'headers',{}).get('Content-Encoding') == 'gzip':raw=gzip.decompress(raw)
@@ -975,7 +971,7 @@ def encounter_forecast(area):
             'notWhalePresence':True,'trainedAt':artifact['trainedAt']}
 
 
-def normalize(row):
+def normalize(row, registry=None):
     d = {str(k).strip().lower().replace(' ', '_'): v for k,v in row.items() if k}
     def pick(*names):
         for name in names:
@@ -988,7 +984,7 @@ def normalize(row):
         lon = float(pick('longitude', 'lon', 'lng', 'long', 'x', 'lengdegrad'))
         if not sea_point(lat, lon):
             return None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     ts = timestamp(pick('date_time_utc', 'timestamp', 'time', 'datetime', 'date', 'position_time', 'msgtime', 'ais_timestamp', 'date_time'))
     if not ts:
@@ -996,67 +992,110 @@ def normalize(row):
     try:
         speed = pick('sog', 'speed', 'speed_over_ground', 'speed_knots', 'knots', 'fart')
         speed = float(speed) if speed is not None else None
-        if speed is not None and (speed < 0 or speed > 60):
+        if speed is not None and not (0 <= speed <= 60):
             speed = None
     except (TypeError, ValueError):
         speed = None
-    reg = fleet()
+    reg = fleet() if registry is None else registry
     known = str(mmsi) in reg
     kind = 'vessel'
-    name = reg[str(mmsi)]['name'] if known else str(pick('ship_name', 'vessel', 'name') or mmsi)
+    name = reg[str(mmsi)]['name'] if known else str(pick('ship_name', 'vessel', 'name') or mmsi)[:120]
     return (mmsi, ts, lat, lon, speed, name, kind, 'Imported AIS')
 
 
-def import_ais(body, filename):
+IMPORT_LIMIT = 100 * 1024 * 1024
+IMPORT_ROW_LIMIT = 500_000
+
+
+def read_import_file(handle, limit):
+    blob = handle.read(limit + 1)
+    if len(blob) > limit:
+        raise ValueError('Expanded file limit is 100 MB. Import a smaller AIS time window.')
+    return blob
+
+
+def import_files(body, filename):
     suffix = filename.lower()
     if suffix.endswith('.gz'):
-        body = gzip.decompress(body)
+        with gzip.GzipFile(fileobj=io.BytesIO(body)) as source:
+            body = read_import_file(source, IMPORT_LIMIT)
         suffix = suffix[:-3]
-    if suffix.endswith('.zip'):
-        with zipfile.ZipFile(io.BytesIO(body)) as z:
-            files = [x for x in z.namelist() if x.lower().endswith(('.csv','.csv.gz')) and not x.startswith('__MACOSX')]
-            if not files:
-                raise ValueError('ZIP has no CSV or CSV.GZ files. Select CSV in HAIS.')
-            total, checked = 0, 0
-            for file in files:
-                with z.open(file) as handle:
-                    content = handle.read()
-                if file.lower().endswith('.gz'):
-                    content = gzip.decompress(content)
-                result = import_ais(content, file.replace('.gz',''))
-                total += result['added']
-                checked += result['parsed']
-            return {'added':total, 'parsed':checked, 'files':len(files)}
-    if suffix.endswith(('.json', '.geojson')):
+    if not suffix.endswith('.zip'):
+        yield suffix, body
+        return
+
+    with zipfile.ZipFile(io.BytesIO(body)) as archive:
+        files = [item for item in archive.infolist() if not item.is_dir()
+                 and not item.filename.startswith('__MACOSX')
+                 and item.filename.lower().endswith(('.csv', '.csv.gz'))]
+        if not files:
+            raise ValueError('ZIP has no CSV or CSV.GZ files. Select CSV in HAIS.')
+        if any(item.flag_bits & 1 for item in files):
+            raise ValueError('Choose a ZIP file without a password.')
+        if len(files) > 100 or sum(item.file_size for item in files) > IMPORT_LIMIT:
+            raise ValueError('ZIP is too large. Import a smaller AIS time window.')
+        remaining = IMPORT_LIMIT
+        for item in files:
+            with archive.open(item) as handle:
+                if item.filename.lower().endswith('.gz'):
+                    with gzip.GzipFile(fileobj=handle) as source:
+                        content = read_import_file(source, remaining)
+                else:
+                    content = read_import_file(handle, remaining)
+            remaining -= len(content)
+            yield '.csv', content
+
+
+def import_rows(body, filename):
+    if filename.endswith(('.json', '.geojson')):
         data = json.loads(body.decode('utf-8-sig'))
-        if isinstance(data, dict) and 'data' in data and isinstance(data['data'], list):
-            source = [{'mmsi':p[0], 'date_time_utc':p[1], 'longitude':p[2], 'latitude':p[3], 'sog':p[5]} for p in data['data'] if len(p)>5]
-        elif isinstance(data, dict) and 'features' in data:
-            source = []
-            for f in data['features']:
-                props = f.get('properties') or {}
-                coords = f.get('geometry',{}).get('coordinates') or []
-                if coords and isinstance(coords[0], list): coords = coords[-1]
-                if len(coords)>=2:
-                    source.append(dict(props, longitude=coords[0], latitude=coords[1]))
+        if isinstance(data, dict) and isinstance(data.get('data'), list):
+            for position in data['data']:
+                if isinstance(position, list) and len(position) > 5:
+                    yield dict(mmsi=position[0], date_time_utc=position[1], longitude=position[2],
+                               latitude=position[3], sog=position[5])
+        elif isinstance(data, dict) and isinstance(data.get('features'), list):
+            for feature in data['features']:
+                if not isinstance(feature, dict):
+                    continue
+                props, geometry = feature.get('properties') or {}, feature.get('geometry') or {}
+                if not isinstance(props, dict) or not isinstance(geometry, dict):
+                    continue
+                coords = geometry.get('coordinates')
+                if isinstance(coords, list) and coords and isinstance(coords[0], list):
+                    coords = coords[-1]
+                if isinstance(coords, list) and len(coords) >= 2:
+                    yield dict(props, longitude=coords[0], latitude=coords[1])
         else:
-            source = data if isinstance(data,list) else [data]
-    else:
-        text = body.decode('utf-8-sig', errors='replace')
-        try:
-            dialect = csv.Sniffer().sniff(text[:8192], delimiters=',;\t')
-        except csv.Error:
-            dialect = csv.excel
-        source = csv.DictReader(io.StringIO(text), dialect=dialect)
-    count, rows = 0, []
-    for item in source:
-        count += 1
-        record = normalize(item)
-        if record:
-            rows.append(record)
+            yield from data if isinstance(data, list) else [data]
+        return
+
+    text = body.decode('utf-8-sig', errors='replace')
+    try:
+        dialect = csv.Sniffer().sniff(text[:8192], delimiters=',;\t')
+    except csv.Error:
+        dialect = csv.excel
+    yield from csv.DictReader(io.StringIO(text), dialect=dialect)
+
+
+def import_ais(body, filename):
+    if len(body) > IMPORT_LIMIT:
+        raise ValueError('File limit is 100 MB. Import a smaller AIS time window.')
+    registry = fleet()
+    count, files, rows = 0, 0, []
+    for suffix, content in import_files(body, filename):
+        files += 1
+        for item in import_rows(content, suffix):
+            count += 1
+            if count > IMPORT_ROW_LIMIT:
+                raise ValueError('Too many AIS positions. Import a smaller AIS time window.')
+            if isinstance(item, dict):
+                record = normalize(item, registry)
+                if record:
+                    rows.append(record)
     if not rows:
         raise ValueError('No valid AIS positions. Need MMSI, UTC timestamp, latitude, longitude and speed in knots.')
-    return {'added':store(rows),'parsed':count, 'valid':len(rows)}
+    return {'added':store(rows), 'parsed':count, 'valid':len(rows), 'files':files}
 
 
 def events_from_points(points, registry):
@@ -1507,11 +1546,17 @@ def read_prey():
     return json.loads(PREY_FILE.read_text()) if PREY_FILE.exists() else []
 
 
-def write_json_atomic(path, value):
-    temp = path.with_suffix(path.suffix + '.tmp')
-    temp.write_text(json.dumps(value, indent=2, ensure_ascii=False), encoding='utf-8')
-    os.chmod(temp, 0o600)
-    temp.replace(path)
+def write_json_atomic(path, value, *, indent=2):
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                                         prefix=f'.{path.name}.', delete=False) as output:
+            temporary = Path(output.name)
+            json.dump(value, output, indent=indent, ensure_ascii=False, allow_nan=False)
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def save_report(kind, obj):
@@ -1664,8 +1709,11 @@ def get_map_tile(z, x, y, referer=None):
     if not 5 <= z <= 14 or not 0 <= x < 2 ** z or not 0 <= y < 2 ** z:
         raise ValueError('Map tile coordinates outside the permitted range')
     path = MAP_TILE_CACHE / str(z) / str(x) / f'{y}.png'
-    referrer = urlsplit(referer or 'http://127.0.0.1:8765/')
-    origin = f'{referrer.scheme}://{referrer.netloc}/'
+    origin = 'http://127.0.0.1:8765/'
+    if referer:
+        referrer = urlsplit(referer)
+        if referrer.scheme == 'http' and re.fullmatch(r'(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?', referrer.netloc):
+            origin = f'http://{referrer.netloc}/'
     request = urllib.request.Request(f'https://tile.openstreetmap.org/{z}/{x}/{y}.png',headers={
         'User-Agent':'WhaleSpotter/0.8.5 (+https://github.com/CarlAlbertCode/WhaleSpotter)',
         'Referer':origin, 'Accept':'image/png'})
@@ -1697,9 +1745,16 @@ def get_depth_tile(z, x, y):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 20
+
     def log_message(self, fmt, *args):
-        if args and isinstance(args[0], str) and '/api/' in args[0] and '/api/live?' not in args[0]:
-            print('[API]', fmt % args)
+        pass
+
+    def end_headers(self):
+        self.send_header('Referrer-Policy', 'same-origin')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
+        super().end_headers()
 
     def reply(self, data, code=200):
         blob=json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(',',':')).encode('utf-8')
@@ -1715,38 +1770,42 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(blob)
 
-    def authorized(self, path, query=None):
+    def authorized(self, path):
         host = self.headers.get('Host', '')
+        port = self.server.server_port
+        hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
+        if port == 80:
+            hosts.update(('127.0.0.1', 'localhost'))
         origin = self.headers.get('Origin')
-        if (not re.fullmatch(r'(?:127\.0\.0\.1|localhost)(?::\d+)?', host)
-                or self.headers.get('Sec-Fetch-Site') == 'cross-site'
-                or (origin and origin != 'http://' + host)):
+        if (host not in hosts
+                or self.headers.get('Sec-Fetch-Site') not in (None, 'none', 'same-origin')
+                or (origin is not None and origin != 'http://' + host)):
             self.send_error(403, 'Open WhaleSpotter on this device')
             return False
-        token = os.getenv('WHALESPOTTER_SESSION_TOKEN')
+        token = getattr(self.server, 'session_token', None)
         self.set_session_cookie = False
         if not token:
             return True
         for part in self.headers.get('Cookie', '').split(';'):
-            key, separator, value = part.strip().partition('=')
-            if separator and key == 'ws' and hmac.compare_digest(value, token):
+            key, _, value = part.strip().partition('=')
+            if key == 'ws' and value.isascii() and hmac.compare_digest(value, token):
                 return True
-        if path in ('/', '/index.html') and query:
-            candidate = query.get('token', [''])[0]
-            if hmac.compare_digest(candidate, token):
+        if self.command == 'GET' and path in ('/', '/index.html'):
+            candidate = self.headers.get('X-WhaleSpotter-Session', '')
+            if candidate.isascii() and hmac.compare_digest(candidate, token):
                 self.set_session_cookie = True
                 return True
         self.send_error(403, 'Open WhaleSpotter from its app')
         return False
 
     def do_GET(self):
-        path=urlparse(self.path).path
-        query=parse_qs(urlparse(self.path).query)
-        if not self.authorized(path, query):
+        path, _, search = self.path.partition('?')
+        if not self.authorized(path):
             return
+        query = parse_qs(search)
         if path=='/api/fishing-activity':
             self.reply(__import__('fishing_activity').map_data(datetime.now(timezone.utc)));return
-        if path in ('/ui-icons.js','/heat-worker.js','/map-core.js','/tile-loader.js','/live-vessels.js','/app.css','/map.css','/language.js','/favicon.svg'):
+        if path in ('/app.js','/ui-icons.js','/heat-worker.js','/map-core.js','/tile-loader.js','/live-vessels.js','/app.css','/map.css','/language.js','/favicon.svg'):
             pathfile = ROOT / path.lstrip('/')
             blob = pathfile.read_bytes()
             self.send_response(200)
@@ -1799,8 +1858,12 @@ class Handler(BaseHTTPRequestHandler):
         if path in ('/','/index.html'):
             blob=(ROOT/'index.html').read_bytes()
             self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8')
+            self.send_header('Content-Security-Policy',
+                             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                             "object-src 'none'; frame-src 'none'; frame-ancestors 'none'; "
+                             "base-uri 'none'; form-action 'self'")
             if self.set_session_cookie:
-                self.send_header('Set-Cookie', 'ws='+os.environ['WHALESPOTTER_SESSION_TOKEN']+
+                self.send_header('Set-Cookie', 'ws='+self.server.session_token+
                                  '; HttpOnly; SameSite=Strict; Path=/')
             self.send_header('Cache-Control','no-store')
             self.send_header('Content-Length',str(len(blob)));self.end_headers();self.wfile.write(blob)
@@ -1922,36 +1985,51 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path=='/api/live':
             try:self.reply(live_view(query.get('cursor',[None])[0], query.get('online',['1'])[0]!='0') if query.get('stream',['0'])[0]=='1' else load_live())
-            except Exception as e:
+            except Exception:
                 saved = saved_live()
                 if saved:
                     self.reply(saved)
                 else:
-                    self.reply({'error':str(e),'message':'Live AIS unavailable. No saved records.'},503)
+                    self.reply({'error':'Live AIS unavailable. No saved records.'},503)
             return
         self.reply({'error':'Unknown endpoint'},404)
 
     def do_POST(self):
-        path=urlparse(self.path).path
+        path = self.path.partition('?')[0]
         if not self.authorized(path):
             return
-        size=int(self.headers.get('Content-Length') or '0')
-        if path in ('/api/ais-settings','/api/fishing-settings'):
-            if self.headers.get_content_type() != 'application/json':
-                self.reply({'error':'Open boat settings in the app'},403);return
-            if size > 8192:
-                self.reply({'error':'Settings request too large'},413);return
-        if size>100*1024*1024:
-            self.reply({'error':'File limit is 100 MB. Import a smaller AIS time window.'},413);return
-        body=self.rfile.read(size)
+        if path not in ('/api/ais-settings', '/api/fishing-settings', '/api/import', '/api/fleet',
+                        '/api/exclude', '/api/prey', '/api/sighting'):
+            self.reply({'error':'Unknown endpoint'},404);return
+        importing = path == '/api/import'
+        if importing and getattr(self.server, 'session_token', None):
+            self.reply({'error':'AIS file imports are available on desktop'},403);return
+        filename = self.headers.get('X-Filename')
+        if importing and not filename:
+            self.reply({'error':'Choose an AIS file in the app'},400);return
+        if not importing and self.headers.get_content_type() != 'application/json':
+            self.reply({'error':'Expected a JSON request'},415);return
+        lengths = self.headers.get_all('Content-Length', [])
+        if (self.headers.get('Transfer-Encoding') is not None or len(lengths) != 1
+                or not re.fullmatch(r'[0-9]{1,9}', lengths[0])):
+            self.reply({'error':'Invalid request length'},400);return
+        size = int(lengths[0])
+        limit = IMPORT_LIMIT if importing else 8192
+        if size > limit:
+            message = ('File limit is 100 MB. Import a smaller AIS time window.' if importing
+                       else 'Request is too large')
+            self.reply({'error':message},413);return
         try:
+            body = self.rfile.read(size)
+            if len(body) != size:
+                self.reply({'error':'Incomplete request'},400);return
             if path=='/api/ais-settings':
                 result=save_ais_settings(json.loads(body))
             elif path=='/api/fishing-settings':
                 result=__import__('fishing_activity').save_settings(json.loads(body))
                 __import__('environment').start_refresh()
             elif path=='/api/import':
-                result=import_ais(body,self.headers.get('X-Filename','upload.csv'))
+                result=import_ais(body,filename)
             elif path=='/api/fleet':
                 obj=json.loads(body)
                 mmsi=int(obj.get('mmsi'))
@@ -1959,7 +2037,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not (100000000<=mmsi<=999999999) or not name: raise ValueError('Supply a 9-digit MMSI and a vessel name.')
                 with LOCK:
                     reg=fleet();reg[str(mmsi)]={'name':name,'operator':'User confirmed','verified':False,'reviewed':True}
-                    FLEET_FILE.write_text(json.dumps(reg,indent=2,ensure_ascii=False))
+                    write_json_atomic(FLEET_FILE, reg)
                 result={'fleet':reg,'message':'Added. Verify the vessel is used for whale watching before trusting its behaviour.'}
             elif path=='/api/exclude':
                 obj=json.loads(body)
@@ -1967,7 +2045,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not (100000000 <= mmsi <= 999999999): raise ValueError('Invalid MMSI')
                 with LOCK:
                     ids=excluded();ids.add(mmsi)
-                    EXCLUDED_FILE.write_text(json.dumps(sorted(ids),indent=2))
+                    write_json_atomic(EXCLUDED_FILE, sorted(ids))
                 result={'excluded':mmsi}
             elif path=='/api/prey':
                 result=save_report('herring',json.loads(body))
@@ -1980,14 +2058,21 @@ class Handler(BaseHTTPRequestHandler):
                         environment_learning.train_if_due()
                     except Exception as exc:print('[REPORT LEARNING]',type(exc).__name__)
                 threading.Thread(target=learn_report,daemon=True).start()
-            else:
-                self.reply({'error':'Unknown endpoint'},404);return
             self.reply(result)
-        except Exception as e:
-            self.reply({'error':str(e)},400)
+        except (gzip.BadGzipFile, zipfile.BadZipFile, zlib.error, csv.Error, EOFError, UnicodeError):
+            self.reply({'error':'Could not read this file. Check its format and try again.'},400)
+        except (ValueError, KeyError, TypeError, OverflowError, AttributeError, RecursionError) as error:
+            message = str(error) if type(error) is ValueError else 'Invalid request data'
+            self.reply({'error':message},400)
+        except OSError:
+            self.reply({'error':'Could not read the request or save data'},500)
+        except sqlite3.Error:
+            self.reply({'error':'Could not save data to the local database'},500)
 
 
 def main():
+    if os.name == 'posix':
+        os.umask(0o077)
     connect().close()
     port = int(os.getenv('WHALESPOTTER_PORT', '8765'))
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)

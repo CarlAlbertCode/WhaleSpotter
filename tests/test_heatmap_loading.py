@@ -7,11 +7,10 @@ import run
 
 class HeatmapLoadingTest(unittest.TestCase):
     def setUp(self):
-        self.auth=patch.dict(run.os.environ,{'WHALESPOTTER_SESSION_TOKEN':''});self.auth.start()
         self.server=ThreadingHTTPServer(('127.0.0.1',0),run.Handler)
         threading.Thread(target=self.server.serve_forever,daemon=True).start()
         self.url='http://127.0.0.1:'+str(self.server.server_port)
-    def tearDown(self):self.server.shutdown();self.server.server_close();self.auth.stop()
+    def tearDown(self):self.server.shutdown();self.server.server_close()
     def get(self,path):
         with urllib.request.urlopen(self.url+path) as r:return json.load(r)
     def test_cached_preview_rejects_expired_data_and_uses_seed(self):

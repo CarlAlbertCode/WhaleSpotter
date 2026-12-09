@@ -23,7 +23,9 @@ python run.py
 - Tap a boat to see its last reported position and time. Tap **Report whale** to save your own observation.
 - Choose **English** or **Norsk** from the menu.
 
-Public AIS and ocean data work without an account. You can enter your own BarentsWatch or Global Fishing Watch credentials in **Data connections**. Reports, track history and credentials stay on the device where you enter them.
+Public AIS and ocean data work without an account. You can enter your own BarentsWatch or Global Fishing Watch credentials in **Data connections**. Each credential is stored locally and used with its own provider.
+
+Whale reports and saved tracks stay on your device. There is no WhaleSpotter server or usage tracking. Map and data providers receive your IP address and the queries for their own data. AIS file import and evidence export are available on desktop.
 
 The heatmap ranks areas using habitat, ocean conditions, prey evidence and recent activity. The score is experimental and has no measured accuracy for finding whales. Use official charts for navigation.
 

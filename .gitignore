@@ -27,3 +27,5 @@ android/personal/
 *.aab
 *.jks
 *.keystore
+*.p12
+*.pfx

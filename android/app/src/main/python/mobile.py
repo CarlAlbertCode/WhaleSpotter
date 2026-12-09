@@ -8,28 +8,28 @@ from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer
 
 _server = None
-_session_token = None
+_start_lock = threading.Lock()
 
 
 def start(private_root):
-    global _server, _session_token
-    if _server is not None:
-        return str(_server.server_port) + ':' + _session_token
-    _session_token = secrets.token_urlsafe(32)
-    os.environ['WHALESPOTTER_SESSION_TOKEN'] = _session_token
-    os.environ['WHALESPOTTER_ROOT'] = private_root
-    if private_root not in sys.path:
-        sys.path.insert(0, private_root)
-    import run
-    run.connect().close()
-    _server = ThreadingHTTPServer(('127.0.0.1', 0), run.Handler)
-    threading.Thread(target=_server.serve_forever, daemon=True).start()
-    def background():
-        run.FORECAST_READY.wait(timeout=120)
-        time.sleep(15)
-        run.environmental_loop()
-    threading.Thread(target=background, daemon=True).start()
-    return str(_server.server_port) + ':' + _session_token
+    global _server
+    with _start_lock:
+        if _server is None:
+            os.environ['WHALESPOTTER_ROOT'] = private_root
+            if private_root not in sys.path:
+                sys.path.insert(0, private_root)
+            import run
+            run.connect().close()
+            _server = ThreadingHTTPServer(('127.0.0.1', 0), run.Handler)
+            _server.session_token = secrets.token_urlsafe(32)
+            threading.Thread(target=_server.serve_forever, daemon=True).start()
+
+            def background():
+                run.FORECAST_READY.wait(timeout=120)
+                time.sleep(15)
+                run.environmental_loop()
+            threading.Thread(target=background, daemon=True).start()
+        return f'{_server.server_port}:{_server.session_token}'
 
 
 def daily_collect(private_root):

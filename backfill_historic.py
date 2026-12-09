@@ -14,9 +14,9 @@ def fetch_track(mmsi, start, end):
     url = (f'https://historic.ais.barentswatch.no/v1/historic/tracks/{mmsi}/'
            f'{start:%Y-%m-%dT%H:%M:%SZ}/{end:%Y-%m-%dT%H:%M:%SZ}')
     request = urllib.request.Request(url, headers={
-        'Authorization': 'Bearer ' + run.barentswatch_token(),
         'Accept': 'application/json',
         'User-Agent': 'WhaleSpotter/3.0 (+https://github.com/CarlAlbertCode/WhaleSpotter)'})
+    request.add_unredirected_header('Authorization', 'Bearer ' + run.barentswatch_token())
     for attempt in range(3):
         try:
             with urllib.request.urlopen(request, timeout=90) as response:
@@ -25,7 +25,7 @@ def fetch_track(mmsi, start, end):
         except urllib.error.HTTPError as exc:
             if exc.code == 401 and attempt == 0:
                 run.BARENTSWATCH_TOKEN.update(value=None, expires=0.0)
-                request.add_header('Authorization', 'Bearer ' + run.barentswatch_token())
+                request.add_unredirected_header('Authorization', 'Bearer ' + run.barentswatch_token())
                 continue
             if exc.code not in (429,503) or attempt == 2:
                 raise

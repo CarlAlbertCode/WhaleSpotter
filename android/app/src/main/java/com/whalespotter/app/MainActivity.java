@@ -16,9 +16,8 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
-import android.webkit.ValueCallback;
-import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
@@ -28,19 +27,17 @@ import android.window.OnBackInvokedDispatcher;
 
 import com.chaquo.python.Python;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 
 public class MainActivity extends Activity {
-    private static final int IMPORT_FILE = 11;
-    private static final int EXPORT_FILE = 12;
     private static final int SURFACE_COLOR = Color.rgb(244, 248, 248);
     private WebView webView;
-    private ValueCallback<Uri[]> uploadCallback;
-    private String exportBody;
+    private volatile int appPort;
     private OnBackInvokedCallback backCallback;
     private boolean backCallbackRegistered;
     private boolean webCanHandleBack = true;
@@ -56,7 +53,7 @@ public class MainActivity extends Activity {
         webView.getSettings().setAllowFileAccess(false);
         webView.getSettings().setAllowFileAccessFromFileURLs(false);
         webView.getSettings().setAllowUniversalAccessFromFileURLs(false);
-        webView.getSettings().setAllowContentAccess(true);
+        webView.getSettings().setAllowContentAccess(false);
         webView.getSettings().setSupportMultipleWindows(false);
         webView.addJavascriptInterface(new Bridge(), "WhaleSpotterAndroid");
         webView.setWebViewClient(new WebViewClient() {
@@ -66,20 +63,20 @@ public class MainActivity extends Activity {
 
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if (!request.isForMainFrame()) return false;
-                if ("127.0.0.1".equals(uri.getHost()) && "http".equals(uri.getScheme())) return false;
-                try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) { }
+                if (isAppOrigin(uri)) return !request.isForMainFrame();
+                if (request.isForMainFrame() && request.hasGesture() &&
+                        "https".equals(uri.getScheme()) && uri.getHost() != null) {
+                    Intent browser = new Intent(Intent.ACTION_VIEW, uri);
+                    browser.addCategory(Intent.CATEGORY_BROWSABLE);
+                    try { startActivity(browser); } catch (android.content.ActivityNotFoundException ignored) { }
+                }
                 return true;
             }
-        });
-        webView.setWebChromeClient(new WebChromeClient() {
-            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
-                                                        FileChooserParams params) {
-                if (uploadCallback != null) uploadCallback.onReceiveValue(null);
-                uploadCallback = callback;
-                try { startActivityForResult(params.createIntent(), IMPORT_FILE); }
-                catch (Exception error) { uploadCallback = null; callback.onReceiveValue(null); }
-                return true;
+
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                if (isAppOrigin(request.getUrl())) return null;
+                return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
+                        Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
             }
         });
         configureSystemBars();
@@ -112,18 +109,26 @@ public class MainActivity extends Activity {
                 int port = Integer.parseInt(parts[0]);
                 String token = parts[1];
                 runOnUiThread(() -> {
-                    webView.loadUrl("http://127.0.0.1:" + port + "/?token=" + token);
+                    if (isFinishing() || isDestroyed()) return;
+                    appPort = port;
+                    webView.loadUrl("http://127.0.0.1:" + port + "/",
+                            Collections.singletonMap("X-WhaleSpotter-Session", token));
                     scheduleDailyCollection();
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     TextView message = new TextView(this);
                     message.setPadding(30, 40, 30, 30);
-                    message.setText("WhaleSpotter could not start. Restart the app.\n\n" + error.getMessage());
+                    message.setText("WhaleSpotter could not start. Restart the app.");
                     setContentView(message);
                 });
             }
         }).start();
+    }
+
+    private boolean isAppOrigin(Uri uri) {
+        return appPort != 0 && "http".equals(uri.getScheme()) &&
+                ("127.0.0.1:" + appPort).equals(uri.getEncodedAuthority());
     }
 
     private void configureSystemBars() {
@@ -237,33 +242,6 @@ public class MainActivity extends Activity {
             return network != null && network.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
         }
 
-        @JavascriptInterface public void saveEvidence(String body) {
-            if (body == null || body.length() > 10_000_000) return;
-            runOnUiThread(() -> {
-                exportBody = body;
-                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("application/json");
-                intent.putExtra(Intent.EXTRA_TITLE, "whalespotter-evidence.json");
-                startActivityForResult(intent, EXPORT_FILE);
-            });
-        }
-    }
-
-    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == IMPORT_FILE && uploadCallback != null) {
-            uploadCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
-            uploadCallback = null;
-        }
-        if (requestCode == EXPORT_FILE && exportBody != null) {
-            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                try (OutputStream output = getContentResolver().openOutputStream(data.getData())) {
-                    if (output != null) output.write(exportBody.getBytes(StandardCharsets.UTF_8));
-                } catch (Exception ignored) { }
-            }
-            exportBody = null;
-        }
     }
 
     @Override protected void onPause() {

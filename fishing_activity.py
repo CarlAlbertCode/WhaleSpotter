@@ -17,7 +17,8 @@ def read(name):
 
 
 def write(name,value):
-    path=DATA/name;tmp=path.with_suffix('.new');tmp.write_text(json.dumps(value,separators=(',',':'),allow_nan=False));tmp.replace(path)
+    from run import write_json_atomic
+    write_json_atomic(DATA/name, value, indent=None)
 
 
 def token():return os.environ.get('GFW_API_TOKEN','').strip() or read('gfw_settings.json').get('token','')
@@ -43,8 +44,6 @@ def save_settings(obj):
     if not value or len(value)>6000 or any(c.isspace() for c in value):raise ValueError('Enter a valid API token')
     if obj.get('useAllowed') is not True:raise ValueError('Free access must allow your intended use')
     write('gfw_settings.json',{'token':value,'useAllowed':True})
-    try:(DATA/'gfw_settings.json').chmod(0o600)
-    except OSError:pass
     write('gfw_status.json',{'status':'waiting','nextAttempt':0})
     state=read('environment_status.json');state.pop('gfw',None);write('environment_status.json',state)
     return status()
@@ -116,8 +115,9 @@ def fetch(now):
         previous=read('gfw_status.json')
         if previous.get('nextAttempt',0)>now.timestamp():return previous
         url,body,start,end=payload(now)
-        request=urllib.request.Request(url,data=body,headers={'Authorization':'Bearer '+token(),
+        request=urllib.request.Request(url,data=body,headers={
             'Content-Type':'application/json','Content-Language':'en-EN','Accept':'application/zip, text/csv, application/json','User-Agent':'WhaleSpotter/0.11'})
+        request.add_unredirected_header('Authorization', 'Bearer ' + token())
         try:
             with urllib.request.urlopen(request,timeout=105) as response:
                 raw=response.read(LIMIT+1);cells=parse(raw,start,end)

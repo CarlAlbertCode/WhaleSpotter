@@ -1,8 +1,12 @@
+import gzip
+import io
+import sys
 import tempfile
 import unittest
+import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import sys
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run
@@ -77,3 +81,41 @@ class AISPipelineTest(unittest.TestCase):
         self.assertIsNone(run.normalize({'MMSI':'990000101','timestamp':'bad','lat':'70','lon':'21'}))
 
 if __name__=='__main__':unittest.main()
+
+
+class AISImportTest(unittest.TestCase):
+    csv = b'MMSI,timestamp,lat,lon,SOG\n990000101,2026-11-04T10:05:00Z,70.08,21.30,4.4\n'
+
+    def make_archive(self, entries):
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, 'w') as archive:
+            for name, contents in entries:
+                archive.writestr(name, contents)
+        return output.getvalue()
+
+    def test_mixed_csv_and_gzip_import(self):
+        contents = self.make_archive([('part1.csv', self.csv), ('part2.CSV.GZ', gzip.compress(self.csv))])
+        with patch.object(run, 'fleet', return_value={}), patch.object(run, 'store', return_value=1) as store:
+            self.assertEqual(run.import_ais(contents, 'test.zip'),
+                             {'added':1, 'parsed':2, 'valid':2, 'files':2})
+            store.assert_called_once()
+
+    def test_rejected_import_does_not_save_partial_archive(self):
+        contents = self.make_archive([('part1.csv', self.csv), ('part2.csv', self.csv)])
+        with patch.object(run, 'fleet', return_value={}), patch.object(run, 'IMPORT_ROW_LIMIT', 1), \
+                patch.object(run, 'store') as store:
+            with self.assertRaisesRegex(ValueError, 'Too many AIS positions'):
+                run.import_ais(contents, 'test.zip')
+            store.assert_not_called()
+
+    def test_gzip_import_has_expanded_size_limit(self):
+        contents = gzip.compress(self.csv * 8)
+        with patch.object(run, 'fleet', return_value={}), patch.object(run, 'IMPORT_LIMIT', len(self.csv) * 2), \
+                patch.object(run, 'store') as store:
+            with self.assertRaisesRegex(ValueError, 'Expanded file limit'):
+                run.import_ais(contents, 'test.csv.gz')
+            store.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()
