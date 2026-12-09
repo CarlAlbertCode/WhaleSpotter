@@ -85,6 +85,7 @@ class LivePresenceTest(unittest.TestCase):
         with patch.object(run,'LAST_PAYLOAD',None),patch.object(run,'LAST_REQUEST',0), \
              patch.object(run,'AIS_COOLDOWN_UNTIL',0),patch.object(run,'FEED_STATUS',dict(run.FEED_STATUS)), \
              patch.object(run,'barentswatch_configured',return_value=False), \
+             patch.object(run.time,'monotonic',return_value=1000), \
              patch.object(run,'schedule_live_maintenance'), \
              patch.object(run,'fetch_kystverket',side_effect=[{'features':[f1,f2,f1]},{'features':[f1]}]) as fetch:
             first = run.load_live()
